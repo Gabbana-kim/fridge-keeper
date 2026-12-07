@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>냉장고 지킴이</title>
+  <meta name="theme-color" content="#fbf6ee" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="hero">
+    <div class="brand">
+      <span class="brand-ic">
+        <svg viewBox="0 0 48 56" width="44" height="52" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="10" width="34" height="42" rx="5"/><path d="M6 28h34M13 16v6M13 34v8"/><path d="M38 2l2 5M45 6l-4 3M31 1l1 5" stroke="#9cc58a" stroke-width="2.6"/></svg>
+      </span>
+      <h1>냉장고 지킴이<svg class="swoosh" viewBox="0 0 160 14" preserveAspectRatio="none"><path d="M3 10C45 3 110 2 157 7" fill="none" stroke="#8fbf7d" stroke-width="4" stroke-linecap="round"/></svg></h1>
+    </div>
+    <svg class="deco" viewBox="0 0 150 110" aria-hidden="true">
+      <defs>
+        <pattern id="gingham" width="8" height="8" patternUnits="userSpaceOnUse">
+          <rect width="8" height="8" fill="#f4f1e6"/><rect width="4" height="8" fill="#a9c79a" opacity=".55"/><rect width="8" height="4" fill="#a9c79a" opacity=".55"/>
+        </pattern>
+      </defs>
+      <path d="M22 2v4" stroke="#b9a58a" stroke-width="2"/>
+      <path d="M12 8h20l3 52c-6 4-20 4-26 0z" fill="url(#gingham)" stroke="#c9d6bd" stroke-width="1"/>
+      <path d="M12 52c6 3 18 3 25 0" stroke="#c9d6bd" stroke-width="1" fill="none"/>
+      <rect x="0" y="92" width="150" height="7" rx="2" fill="#e6cfae"/>
+      <rect x="0" y="99" width="150" height="4" fill="#d8bd96"/>
+      <circle cx="122" cy="72" r="19" fill="#d9a970"/><circle cx="122" cy="72" r="15" fill="#e3b880"/>
+      <rect x="117" y="40" width="10" height="16" rx="5" fill="#d9a970"/><circle cx="122" cy="46" r="2" fill="#f8efe2"/>
+      <path d="M58 68h30l-3 24H61z" fill="#fff" stroke="#e6e1d6"/>
+      <g fill="#6fa25a">
+        <ellipse cx="73" cy="52" rx="6" ry="8"/><ellipse cx="62" cy="57" rx="7" ry="5" transform="rotate(-25 62 57)"/><ellipse cx="84" cy="56" rx="7" ry="5" transform="rotate(25 84 56)"/>
+        <ellipse cx="57" cy="64" rx="6" ry="4" transform="rotate(-10 57 64)"/><ellipse cx="89" cy="64" rx="6" ry="4" transform="rotate(10 89 64)"/>
+        <ellipse cx="67" cy="44" rx="5" ry="4" fill="#86b872"/><ellipse cx="80" cy="44" rx="5" ry="4" fill="#86b872"/>
+      </g>
+      <path d="M73 68V52M73 62l-10-4M73 62l10-5" stroke="#4f8a3f" stroke-width="1.4" fill="none"/>
+    </svg>
+    <button id="btnSettings" class="gear" aria-label="설정" data-icon="gear" data-size="30"></button>
+  </header>
+
+  <!-- 홈 -->
+  <main id="page-home" class="page">
+    <section class="today-card" id="todayCard"></section>
+    <nav class="tiles" id="storageTabs"></nav>
+    <section class="shelf">
+      <button class="shelf-head" id="shelfHead">
+        <span id="shelfIcon"></span><span id="shelfTitle" class="grow"></span><span id="shelfChevron" data-icon="down"></span>
+      </button>
+      <div class="spot-pop" id="spotChips" hidden></div>
+      <div class="shelf-list" id="list"></div>
+    </section>
+  </main>
+
+  <!-- 보관 장소 -->
+  <main id="page-places" class="page" hidden>
+    <h2 class="page-title">보관 장소</h2>
+    <label class="searchbox"><span data-icon="search" data-size="20"></span><input id="search" type="search" placeholder="식재료 이름으로 찾기" /></label>
+    <div id="placesBody"></div>
+  </main>
+
+  <!-- 기록 -->
+  <main id="page-log" class="page" hidden>
+    <h2 class="page-title">기록</h2>
+    <div class="log-stats" id="logStats"></div>
+    <div class="shelf"><div class="shelf-list" id="logList"></div></div>
+  </main>
+
+  <div class="add-bar">
+    <button id="btnAdd" class="add-main"><span data-icon="plus" data-size="30"></span>식재료 추가</button>
+    <button id="btnCam" class="add-cam" aria-label="카메라로 스캔"><span data-icon="camera" data-size="38"></span><i class="spark"></i></button>
+  </div>
+
+  <nav class="bottom-nav">
+    <button data-page="home" class="on"><span data-icon="home" data-size="28"></span>홈</button>
+    <button data-page="places"><span data-icon="fridge" data-size="28"></span>보관 장소</button>
+    <button data-page="log"><span data-icon="log" data-size="28"></span>기록</button>
+  </nav>
+
+  <!-- 추가 방법 선택 -->
+  <dialog id="dlgAdd" class="bottom">
+    <form method="dialog" class="sheet">
+      <h2>무엇을 추가할까요?</h2>
+      <button type="button" class="choice" id="addDish"><span class="ch-ic">🍲</span><span><b>직접 만든 반찬</b><small>음식 이름 + 만든 날 → 소비기한 자동 계산</small></span></button>
+      <button type="button" class="choice" id="addProd"><span class="ch-ic">🛒</span><span><b>식재료 · 가공식품</b><small>바코드·날짜 촬영 또는 직접 입력</small></span></button>
+      <div class="actions"><span class="grow"></span><button class="btn ghost">닫기</button></div>
+    </form>
+  </dialog>
+
+  <!-- 반찬 등록 -->
+  <dialog id="dlgDish">
+    <form method="dialog" class="sheet" id="formDish">
+      <h2 id="dishTitle">🍲 직접 만든 반찬</h2>
+
+      <label class="lbl">보관 장소</label>
+      <div class="seg" id="dishStorage"></div>
+
+      <div id="dishSpotWrap">
+        <label class="lbl">세부 위치</label>
+        <div class="seg small" id="dishSpot"></div>
+      </div>
+
+      <label class="lbl" for="dishName">음식 이름</label>
+      <input id="dishName" list="dishList" placeholder="예) 멸치볶음, 장조림, 미역국" autocomplete="off" required />
+      <datalist id="dishList"></datalist>
+
+      <label class="lbl" for="dishMade">만든 일자</label>
+      <input id="dishMade" type="date" required />
+
+      <div class="exp-box" id="dishExpBox">
+        <div class="exp-head">
+          <span>자동 산정 소비기한</span>
+          <label class="tiny"><input type="checkbox" id="dishManual" /> 직접 수정</label>
+        </div>
+        <input id="dishExp" type="date" disabled />
+        <p class="hint" id="dishHint"></p>
+      </div>
+
+      <div class="row2">
+        <div><label class="lbl" for="dishQty">수량/용기</label><input id="dishQty" placeholder="예) 1통" /></div>
+        <div><label class="lbl" for="dishMemo">메모</label><input id="dishMemo" placeholder="선택" /></div>
+      </div>
+
+      <div class="actions">
+        <span id="dishDone" class="done-btns" hidden><button type="button" class="btn eat" id="dishEaten">😋 다 먹음</button><button type="button" class="btn danger" id="dishTossed">🗑 버림</button></span>
+        <span class="grow"></span>
+        <button type="button" class="btn ghost" data-close>취소</button>
+        <button type="submit" class="btn primary" value="save">저장</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- 식재료 / 가공식품 -->
+  <dialog id="dlgProduct">
+    <form method="dialog" class="sheet" id="formProduct">
+      <h2 id="productTitle">📦 식재료 · 가공식품</h2>
+
+      <label class="lbl">보관 장소</label>
+      <div class="seg" id="prodStorage"></div>
+
+      <div id="prodSpotWrap">
+        <label class="lbl">세부 위치</label>
+        <div class="seg small" id="prodSpot"></div>
+      </div>
+
+      <button type="button" class="btn scan-big" id="btnStartScan">📷 바코드 → 날짜 순서로 찍기</button>
+      <p class="hint center">사진은 인식에만 쓰고 저장하지 않아요.</p>
+
+      <label class="lbl" for="prodBarcode">바코드</label>
+      <div class="inline">
+        <input id="prodBarcode" inputmode="numeric" placeholder="자동 인식 또는 직접 입력" />
+        <button type="button" class="btn ghost" id="btnLookup">조회</button>
+      </div>
+      <p class="hint" id="prodLookupHint"></p>
+
+      <label class="lbl" for="prodName">제품 이름</label>
+      <input id="prodName" placeholder="예) 서울우유 1L" required autocomplete="off" />
+
+      <div class="row2">
+        <div>
+          <label class="lbl" for="prodMfg">제조일자</label>
+          <div class="inline">
+            <input id="prodMfg" type="date" />
+          </div>
+        </div>
+        <div>
+          <label class="lbl" for="prodExp">소비기한</label>
+          <input id="prodExp" type="date" />
+        </div>
+      </div>
+      <div class="inline">
+        <button type="button" class="btn ghost wide" id="btnScanDate">📷 날짜만 다시 찍기</button>
+      </div>
+      <p class="hint" id="prodHint"></p>
+
+      <div class="row2">
+        <div><label class="lbl" for="prodQty">수량</label><input id="prodQty" placeholder="예) 2개" /></div>
+        <div><label class="lbl" for="prodMemo">메모</label><input id="prodMemo" placeholder="선택" /></div>
+      </div>
+
+      <div class="actions">
+        <span id="prodDone" class="done-btns" hidden><button type="button" class="btn eat" id="prodEaten">😋 다 먹음</button><button type="button" class="btn danger" id="prodTossed">🗑 버림</button></span>
+        <span class="grow"></span>
+        <button type="button" class="btn ghost" data-close>취소</button>
+        <button type="submit" class="btn primary" value="save">저장</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- 카메라 스캔 -->
+  <dialog id="dlgScan" class="scan-dlg">
+    <div class="scan-wrap">
+      <div class="scan-top">
+        <strong id="scanTitle">바코드 찍기</strong>
+        <button class="icon-btn" id="scanClose" aria-label="닫기">✕</button>
+      </div>
+      <div class="video-box">
+        <video id="video" playsinline muted></video>
+        <div class="guide" id="guide"></div>
+      </div>
+      <p class="scan-status" id="scanStatus">카메라 준비 중…</p>
+      <div id="scanResults" class="scan-results"></div>
+      <div class="scan-actions">
+        <button class="btn ghost" id="scanFile">🖼 사진 파일로</button>
+        <button class="btn ghost" id="scanSkip">건너뛰기</button>
+        <button class="btn primary" id="scanShot">📸 촬영</button>
+      </div>
+      <input type="file" id="fileInput" accept="image/*" capture="environment" hidden />
+    </div>
+  </dialog>
+
+  <!-- 설정 -->
+  <dialog id="dlgSettings">
+    <form method="dialog" class="sheet">
+      <h2>⚙️ 설정</h2>
+      <label class="tiny block"><input type="checkbox" id="setAutoSave" /> 스캔으로 이름·소비기한이 모두 채워지면 바로 저장</label>
+
+      <label class="lbl" for="setKey">식품안전나라 API 키 (선택)</label>
+      <input id="setKey" placeholder="바코드연계제품정보(C005) 인증키" />
+      <p class="hint">넣으면 국내 제품 이름과 소비(유통)기한 기준을 더 잘 찾아요. 없으면 Open Food Facts + 내가 등록했던 제품 기록으로 찾습니다.</p>
+
+      <label class="lbl">데이터</label>
+      <div class="inline">
+        <button type="button" class="btn ghost" id="btnExport">⬇ 내보내기</button>
+        <button type="button" class="btn ghost" id="btnImport">⬆ 가져오기</button>
+        <button type="button" class="btn danger" id="btnReset">전체 삭제</button>
+      </div>
+      <input type="file" id="importFile" accept="application/json" hidden />
+
+      <div class="actions">
+        <span class="grow"></span>
+        <button class="btn primary" value="ok">닫기</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
