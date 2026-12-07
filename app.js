@@ -524,13 +524,13 @@ function updateProdExp() {
     const { shelf, src } = currentProdShelf();
     $('#prodExp').value = applyShelf(mfg, shelf);
     hint.className = 'hint';
-    hint.innerHTML = `제조일 + ${shelfText(shelf)} (${esc(src)})로 자동 계산했어요. 포장에 소비기한이 있으면 그 날짜로 고쳐 주세요.`;
+    hint.innerHTML = `제조(구매)일 + ${shelfText(shelf)} (${esc(src)})로 자동 계산했어요. 포장에 소비기한이 있으면 그 날짜로 고쳐 주세요.`;
   } else if ($('#prodExp').value) {
     hint.className = 'hint good';
     hint.textContent = `소비기한 ${ddayText($('#prodExp').value)}`;
   } else {
     hint.className = 'hint';
-    hint.textContent = '제조일자를 찍거나 입력하면 소비기한을 자동으로 계산해요.';
+    hint.textContent = '제조(구매)일자를 찍거나 입력하면 소비기한을 자동으로 계산해요.';
   }
 }
 $('#prodMfg').addEventListener('change', updateProdExp);
