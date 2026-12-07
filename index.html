@@ -123,7 +123,7 @@
       </div>
 
       <div class="actions">
-        <span id="dishDone" class="done-btns" hidden><button type="button" class="btn eat" id="dishEaten">😋 다 먹음</button><button type="button" class="btn danger" id="dishTossed">🗑 버림</button></span>
+        <span id="dishDone" class="done-btns" hidden><button type="button" class="btn eat" id="dishEaten">다 먹음</button><button type="button" class="btn danger" id="dishTossed">버림</button></span>
         <span class="grow"></span>
         <button type="button" class="btn ghost" data-close>취소</button>
         <button type="submit" class="btn primary" value="save">저장</button>
@@ -157,7 +157,7 @@
       <label class="lbl" for="prodName">제품 이름</label>
       <input id="prodName" placeholder="예) 서울우유 1L" required autocomplete="off" />
 
-      <div class="row2">
+      <div class="row2 dates">
         <div>
           <label class="lbl" for="prodMfg">제조(구매)일자</label>
           <div class="inline">
@@ -180,7 +180,7 @@
       </div>
 
       <div class="actions">
-        <span id="prodDone" class="done-btns" hidden><button type="button" class="btn eat" id="prodEaten">😋 다 먹음</button><button type="button" class="btn danger" id="prodTossed">🗑 버림</button></span>
+        <span id="prodDone" class="done-btns" hidden><button type="button" class="btn eat" id="prodEaten">다 먹음</button><button type="button" class="btn danger" id="prodTossed">버림</button></span>
         <span class="grow"></span>
         <button type="button" class="btn ghost" data-close>취소</button>
         <button type="submit" class="btn primary" value="save">저장</button>
@@ -218,7 +218,7 @@
 
       <label class="lbl" for="setKey">식품안전나라 API 키 (선택)</label>
       <input id="setKey" placeholder="바코드연계제품정보(C005) 인증키" />
-      <p class="hint">넣으면 국내 제품 이름과 소비(유통)기한 기준을 더 잘 찾아요. 없으면 Open Food Facts + 내가 등록했던 제품 기록으로 찾습니다.</p>
+      <p class="hint">비워 두면 식품안전나라 공개 샘플키로 조회해요. 조회가 자주 막히면 식품안전나라(foodsafetykorea.go.kr)에서 무료 인증키를 받아 넣어 주세요.</p>
 
       <label class="lbl">데이터</label>
       <div class="inline">

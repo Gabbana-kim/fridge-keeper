@@ -270,7 +270,7 @@ function rowHTML(i) {
   const s = ST[i.storage];
   const showWhere = view.page !== 'home' || view.storage === 'all' || view.spot === 'all';
   const where = showWhere ? `<span class="where">${s.name}${i.spot ? ' · ' + esc(i.spot) : ''}</span>` : '';
-  const [l1, d1] = i.type === 'dish' ? ['만든 날', i.made] : i.mfg ? ['제조일', i.mfg] : ['보관일', iso(new Date(i.createdAt))];
+  const [l1, d1] = i.type === 'dish' ? ['만든 날', i.made] : i.mfg ? ['제조(구매)일', i.mfg] : ['보관일', iso(new Date(i.createdAt))];
   return `<article class="row" data-id="${i.id}">
     <div class="thumb st-${i.storage}">${thumbOf(i)}</div>
     <div class="r-body">
@@ -553,21 +553,28 @@ async function lookupBarcode(code) {
     hint.className = 'hint good'; hint.textContent = `✔ 예전에 등록한 제품이에요: ${c.name}`;
     updateProdExp(); return true;
   }
-  // 2) 식품안전나라 (API 키가 있을 때)
-  if (settings.apiKey) {
-    try {
-      const url = `http://openapi.foodsafetykorea.go.kr/api/${encodeURIComponent(settings.apiKey)}/C005/json/1/1/BAR_CD=${encodeURIComponent(code)}`;
-      const j = await (await fetch(url)).json();
-      const row = j?.C005?.row?.[0];
-      if (row?.PRDLST_NM) {
-        $('#prodName').value = row.PRDLST_NM;
-        const sh = parseShelfText(row.POG_DAYCNT);
-        if (sh) { prod.shelf = sh; prod.shelfSrc = `식품안전나라: ${row.POG_DAYCNT}`; }
-        hint.className = 'hint good'; hint.textContent = `✔ 식품안전나라: ${row.PRDLST_NM}${row.BSSH_NM ? ' (' + row.BSSH_NM + ')' : ''}`;
-        updateProdExp(); return true;
-      }
-    } catch (err) { console.warn('식품안전나라 조회 실패', err); }
-  }
+  // 2) 식품안전나라 (https 지원) — 내 인증키가 없으면 공개 샘플키로 조회
+  const key = encodeURIComponent(settings.apiKey || 'sample');
+  const fsk = async (svc, field) => {
+    const j = await (await fetch(`https://openapi.foodsafetykorea.go.kr/api/${key}/${svc}/json/1/1/${field}=${encodeURIComponent(code)}`)).json();
+    return j?.[svc]?.row?.[0] || null;
+  };
+  try {
+    const row = await fsk('C005', 'BAR_CD');           // 바코드연계제품정보 (소비기한 기준 포함)
+    if (row?.PRDLST_NM) {
+      $('#prodName').value = row.PRDLST_NM;
+      const sh = parseShelfText(row.POG_DAYCNT);
+      if (sh) { prod.shelf = sh; prod.shelfSrc = `식품안전나라: ${row.POG_DAYCNT}`; }
+      hint.className = 'hint good'; hint.textContent = `✔ 식품안전나라: ${row.PRDLST_NM}${row.BSSH_NM ? ' (' + row.BSSH_NM + ')' : ''}`;
+      updateProdExp(); return true;
+    }
+    const r2 = await fsk('I2570', 'BRCD_NO');          // 유통바코드 정보
+    if (r2?.PRDT_NM) {
+      $('#prodName').value = r2.PRDT_NM;
+      hint.className = 'hint good'; hint.textContent = `✔ 식품안전나라: ${r2.PRDT_NM}${r2.CMPNY_NM ? ' (' + r2.CMPNY_NM + ')' : ''}`;
+      updateProdExp(); return true;
+    }
+  } catch (err) { console.warn('식품안전나라 조회 실패', err); }
   // 3) Open Food Facts
   try {
     const r = await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json?fields=product_name,product_name_ko,brands,quantity`);
@@ -584,7 +591,8 @@ async function lookupBarcode(code) {
   } catch (err) { console.warn('OFF 조회 실패', err); }
 
   hint.className = 'hint err';
-  hint.textContent = '제품 정보를 못 찾았어요. 이름을 한 번만 입력해 두면 다음부터는 자동으로 채워져요.';
+  hint.textContent = '국내외 제품 DB에 없는 바코드예요. 제품 이름을 한 번만 입력해 저장하면, 다음부터는 이 바코드로 자동 입력돼요.';
+  if (!$('#prodName').value) setTimeout(() => $('#prodName').focus(), 300);
   return false;
 }
 $('#btnLookup').addEventListener('click', () => lookupBarcode($('#prodBarcode').value));
@@ -747,24 +755,161 @@ async function getOCR() {
   status('글자 인식 엔진 불러오는 중… (처음 한 번만 조금 걸려요)');
   await loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js');
   scan.ocr = await Tesseract.createWorker('kor+eng', 1, {
-    logger: m => { if (m.status === 'recognizing text') status(`글자 읽는 중… ${Math.round(m.progress * 100)}%`); },
+    logger: m => { if (/loading/.test(m.status)) status(`글자 인식 엔진 준비 중… ${Math.round((m.progress || 0) * 100)}%`); },
   });
   return scan.ocr;
 }
-function preprocess(c) {           // 확대 + 흑백 + 대비 강화
-  const scale = c.width < 1200 ? 2 : 1;
-  const o = document.createElement('canvas');
-  o.width = c.width * scale; o.height = c.height * scale;
+/* ---------- 이미지 전처리 (일반 인쇄 + 점 찍힌 도트 인쇄 대응) ---------- */
+function toGray(c, maxW = 1400) {             // 흑백 배열 (가로 maxW 기준으로 크기 맞춤)
+  const s = Math.min(3, maxW / c.width);
+  const w = Math.max(1, Math.round(c.width * s)), h = Math.max(1, Math.round(c.height * s));
+  const o = document.createElement('canvas'); o.width = w; o.height = h;
   const ctx = o.getContext('2d', { willReadFrequently: true });
-  ctx.imageSmoothingEnabled = true; ctx.drawImage(c, 0, 0, o.width, o.height);
-  const img = ctx.getImageData(0, 0, o.width, o.height), d = img.data;
-  let min = 255, max = 0;
-  for (let i = 0; i < d.length; i += 4) { const g = d[i] * .299 + d[i + 1] * .587 + d[i + 2] * .114; d[i] = g; if (g < min) min = g; if (g > max) max = g; }
-  const k = 255 / Math.max(1, max - min);
-  for (let i = 0; i < d.length; i += 4) { const g = (d[i] - min) * k; d[i] = d[i + 1] = d[i + 2] = g; }
-  ctx.putImageData(img, 0, 0);
-  img.data.fill(0);
+  ctx.imageSmoothingEnabled = true; ctx.drawImage(c, 0, 0, w, h);
+  const d = ctx.getImageData(0, 0, w, h).data, g = new Float32Array(w * h);
+  for (let i = 0, j = 0; j < g.length; i += 4, j++) g[j] = d[i] * .299 + d[i + 1] * .587 + d[i + 2] * .114;
+  wipe(o);
+  return { g, w, h };
+}
+function boxBlur(g, w, h, r) {                // 빠른 상자 흐림 (가로→세로)
+  r = Math.round(r); if (r < 1) return g;
+  const t = new Float32Array(g.length), o = new Float32Array(g.length), n = 2 * r + 1;
+  for (let y = 0; y < h; y++) {
+    const row = y * w; let acc = 0;
+    for (let x = -r; x <= r; x++) acc += g[row + Math.min(w - 1, Math.max(0, x))];
+    for (let x = 0; x < w; x++) { t[row + x] = acc / n; acc += g[row + Math.min(w - 1, x + r + 1)] - g[row + Math.max(0, x - r)]; }
+  }
+  for (let x = 0; x < w; x++) {
+    let acc = 0;
+    for (let y = -r; y <= r; y++) acc += t[Math.min(h - 1, Math.max(0, y)) * w + x];
+    for (let y = 0; y < h; y++) { o[y * w + x] = acc / n; acc += t[Math.min(h - 1, y + r + 1) * w + x] - t[Math.max(0, y - r) * w + x]; }
+  }
   return o;
+}
+function adaptiveInk(g, w, h, delta = 18) {   // 주변보다 어두운 곳 = 글자 (그림자·어두운 포장지 무시)
+  const bg = boxBlur(g, w, h, Math.max(8, Math.round(Math.min(w, h) / 10)));
+  const ink = new Uint8Array(g.length);
+  for (let i = 0; i < g.length; i++) ink[i] = bg[i] > 70 && g[i] < bg[i] - Math.max(delta, bg[i] * 0.14) ? 1 : 0;
+  return ink;
+}
+function blobs(ink, w, h) {                    // 이어진 덩어리 찾기
+  const lab = new Int32Array(ink.length), list = [], stack = [];
+  for (let s = 0; s < ink.length; s++) {
+    if (!ink[s] || lab[s]) continue;
+    const b = { id: list.length + 1, area: 0, minX: w, maxX: 0, minY: h, maxY: 0 };
+    stack.push(s); lab[s] = b.id;
+    while (stack.length) {
+      const p = stack.pop(), x = p % w, y = (p / w) | 0; b.area++;
+      if (x < b.minX) b.minX = x; if (x > b.maxX) b.maxX = x; if (y < b.minY) b.minY = y; if (y > b.maxY) b.maxY = y;
+      if (x > 0 && ink[p - 1] && !lab[p - 1]) { lab[p - 1] = b.id; stack.push(p - 1); }
+      if (x < w - 1 && ink[p + 1] && !lab[p + 1]) { lab[p + 1] = b.id; stack.push(p + 1); }
+      if (y > 0 && ink[p - w] && !lab[p - w]) { lab[p - w] = b.id; stack.push(p - w); }
+      if (y < h - 1 && ink[p + w] && !lab[p + w]) { lab[p + w] = b.id; stack.push(p + w); }
+    }
+    b.bw = b.maxX - b.minX + 1; b.bh = b.maxY - b.minY + 1; b.size = (b.bw + b.bh) / 2;
+    list.push(b);
+  }
+  return { lab, list };
+}
+/* 잡티·테두리 지우고, 점 크기와 글자 영역 추정 */
+function analyzeInk(ink, w, h) {
+  const { lab, list } = blobs(ink, w, h);
+  const keep = new Uint8Array(list.length + 1);
+  const sizes = [];
+  for (const b of list) {
+    const edge = b.minX === 0 || b.minY === 0 || b.maxX === w - 1 || b.maxY === h - 1;
+    if (edge || b.bw > w * 0.45 || b.bh > h * 0.45 || b.area < 4) continue;
+    keep[b.id] = 1;
+    if (b.size >= 3 && b.bw / b.bh < 1.6 && b.bh / b.bw < 1.6 && b.area / (b.bw * b.bh) > 0.5) sizes.push(Math.round(b.size));
+  }
+  // 점 크기 = 가장 흔한 크기(작은 잡티 제외: 상위 크기 쪽 최빈값)
+  const hist = {}; sizes.forEach(s => { hist[s] = (hist[s] || 0) + 1; });
+  let dot = 0, best = 0;
+  for (const s of Object.keys(hist).map(Number)) {
+    if (s < 4) continue;
+    const score = (hist[s] + (hist[s - 1] || 0) + (hist[s + 1] || 0)) * Math.sqrt(s);
+    if (score > best) { best = score; dot = s; }
+  }
+  if (!dot) dot = Math.max(3, Math.round(w / 160));
+  // 점 크기보다 훨씬 작은 잡티 제거 + 글자 영역(잉크 분포의 2~98%) 계산
+  const out = new Uint8Array(ink.length), xs = [], ys = [];
+  for (const b of list) if (keep[b.id] && b.size < dot * 0.5) keep[b.id] = 0;
+  for (let i = 0; i < ink.length; i++) if (ink[i] && keep[lab[i]]) { out[i] = 1; if ((i & 3) === 0) { xs.push(i % w); ys.push((i / w) | 0); } }
+  xs.sort((a, b) => a - b); ys.sort((a, b) => a - b);
+  const q = (a, f) => a.length ? a[Math.min(a.length - 1, Math.floor(a.length * f))] : 0;
+  const pad = dot * 4;
+  const box = xs.length ? {
+    x0: Math.max(0, q(xs, .02) - pad), x1: Math.min(w, q(xs, .98) + pad),
+    y0: Math.max(0, q(ys, .02) - pad), y1: Math.min(h, q(ys, .98) + pad),
+  } : { x0: 0, x1: w, y0: 0, y1: h };
+  return { ink: out, dot, box };
+}
+function cropArr(a, w, box, Ctor = Float32Array) {
+  const cw = box.x1 - box.x0, ch = box.y1 - box.y0, o = new Ctor(cw * ch);
+  for (let y = 0; y < ch; y++) o.set(a.subarray((y + box.y0) * w + box.x0, (y + box.y0) * w + box.x1), y * cw);
+  return { a: o, w: cw, h: ch };
+}
+function inkCanvas(ink, w, h, scale = 1) {     // 글자=검정, 바탕=흰색 캔버스 (여백 포함)
+  const m = 20;
+  const c = document.createElement('canvas'); c.width = w + m * 2; c.height = h + m * 2;
+  const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+  const img = ctx.createImageData(w, h), d = img.data;
+  for (let i = 0, j = 0; j < ink.length; i += 4, j++) { const v = ink[j] ? 0 : 255; d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255; }
+  ctx.putImageData(img, m, m);
+  if (Math.abs(scale - 1) < 0.1) return c;
+  const o = document.createElement('canvas');
+  o.width = Math.max(1, Math.round(c.width * scale)); o.height = Math.max(1, Math.round(c.height * scale));
+  const octx = o.getContext('2d'); octx.imageSmoothingEnabled = true; octx.drawImage(c, 0, 0, o.width, o.height); wipe(c);
+  return o;
+}
+function grayCanvas(G) {                       // 대비만 높인 흑백 (한글 키워드 읽기용)
+  const { g, w, h } = G; let min = 255, max = 0;
+  for (const v of g) { if (v < min) min = v; if (v > max) max = v; }
+  const k = 255 / Math.max(1, max - min);
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const ctx = c.getContext('2d'); const img = ctx.createImageData(w, h), d = img.data;
+  for (let i = 0, j = 0; j < g.length; i += 4, j++) { d[i] = d[i + 1] = d[i + 2] = (g[j] - min) * k; d[i + 3] = 255; }
+  ctx.putImageData(img, 0, 0); return c;
+}
+/* 인식용 이미지 후보들: ① 일반 흑백 ② 점을 이어 붙인 글자(도트 인쇄용) ③ 단순 흑백 */
+function ocrVariants(src) {
+  const G = toGray(src, 1400);
+  const A = analyzeInk(adaptiveInk(G.g, G.w, G.h), G.w, G.h);
+  const dot = A.dot, box = A.box;
+  const charH = dot * 9;                                      // 도트 글자 높이 ≈ 점 지름 × 9
+  const scale = Math.min(1.5, Math.max(0.2, 56 / charH));     // 글자 높이 56px 근처로 맞춤
+  const gc = cropArr(G.g, G.w, box);
+  const list = [{ name: 'gray', canvas: grayCanvas({ g: gc.a, w: gc.w, h: gc.h }), digits: false }];
+  for (const f of [0.6, 0.35, 1.0]) {
+    const bl = boxBlur(gc.a, gc.w, gc.h, Math.max(1, dot * f));
+    const B = analyzeInk(adaptiveInk(bl, gc.w, gc.h, 8), gc.w, gc.h);
+    list.push({ name: 'dot' + f, canvas: inkCanvas(B.ink, gc.w, gc.h, scale), digits: true });
+  }
+  const ic = cropArr(A.ink, G.w, box, Uint8Array);
+  list.push({ name: 'bin', canvas: inkCanvas(ic.a, ic.w, ic.h, scale), digits: true });
+  return list;
+}
+
+async function runOCR(src, onStep) {
+  const ocr = await getOCR();
+  const texts = [];
+  const vars = ocrVariants(src);
+  try {
+    for (let i = 0; i < vars.length; i++) {
+      const v = vars[i];
+      onStep?.(i + 1, vars.length);
+      await ocr.setParameters(v.digits
+        ? { tessedit_char_whitelist: '0123456789.:/-', tessedit_pageseg_mode: '6' }
+        : { tessedit_char_whitelist: '', tessedit_pageseg_mode: '3' });
+      const { data } = await ocr.recognize(v.canvas);
+      texts.push(data.text || '');
+      if (findDates(texts.join('\n')).length) break;          // 날짜를 찾으면 그만
+    }
+  } finally {
+    vars.forEach(v => wipe(v.canvas));
+    await ocr.setParameters({ tessedit_char_whitelist: '', tessedit_pageseg_mode: '3' });
+  }
+  return texts.join('\n');
 }
 
 /* OCR 텍스트에서 날짜 찾기 + 제조/소비기한 추정 */
@@ -814,19 +959,15 @@ function findDates(raw) {
 async function shootDate(sourceCanvas) {
   scan.busy = true;
   $('#scanShot').disabled = true;
-  let pre = null;
   try {
-    const ocr = await getOCR();
-    pre = preprocess(sourceCanvas);
-    wipe(sourceCanvas);
-    status('글자 읽는 중…');
-    const { data } = await ocr.recognize(pre);
-    scan.found = findDates(data.text || '');
-    drawDateResults(data.text || '');
+    await getOCR();
+    const text = await runOCR(sourceCanvas, (i, n) => status(`날짜 읽는 중… (${i}/${n})`));
+    scan.found = findDates(text);
+    drawDateResults(text);
   } catch (err) {
     console.error(err); status('인식에 실패했어요. 다시 찍거나 직접 입력해 주세요.');
   } finally {
-    wipe(pre); wipe(sourceCanvas);
+    wipe(sourceCanvas);
     scan.busy = false; $('#scanShot').disabled = false;
   }
 }
